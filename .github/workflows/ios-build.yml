@@ -14,6 +14,7 @@ jobs:
     - name: Checkout código
       uses: actions/checkout@v4
 
-    - name: Verificar sintaxis Swift
+    - name: Verificar sintaxis para iOS (iPhone)
       run: |
-        swiftc -parse Sources/*.swift
+        SDK_PATH=$(xcrun --sdk iphonesimulator --show-sdk-path)
+        swiftc -parse -sdk "$SDK_PATH" -target arm64-apple-ios16.0-simulator Sources/*.swift

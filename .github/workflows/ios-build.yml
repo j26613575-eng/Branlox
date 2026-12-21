@@ -1,20 +1,42 @@
-name: iOS Build Check
+name: Generar IPA iOS
 
 on:
   push:
     branches: [ "main" ]
-  pull_request:
-    branches: [ "main" ]
+  workflow_dispatch:
 
 jobs:
-  build:
+  build-ipa:
     runs-on: macos-latest
 
     steps:
-    - name: Checkout código
+    - name: 1. Descargar código
       uses: actions/checkout@v4
 
-    - name: Verificar sintaxis para iOS (iPhone)
+    - name: 2. Instalar XcodeGen y crear proyecto Xcode
       run: |
-        SDK_PATH=$(xcrun --sdk iphonesimulator --show-sdk-path)
-        swiftc -parse -sdk "$SDK_PATH" -target arm64-apple-ios16.0-simulator Sources/*.swift
+        brew install xcodegen
+        xcodegen generate
+
+    - name: 3. Compilar app para iPhone (Sin firma)
+      run: |
+        xcodebuild -project Branlox.xcodeproj \
+          -scheme Branlox \
+          -configuration Release \
+          -sdk iphoneos \
+          CODE_SIGN_IDENTITY="" \
+          CODE_SIGNING_REQUIRED=NO \
+          CODE_SIGNING_ALLOWED=NO \
+          CONFIGURATION_BUILD_DIR=build
+
+    - name: 4. Empaquetar archivo Branlox.ipa
+      run: |
+        mkdir -p Payload
+        cp -r build/Branlox.app Payload/
+        zip -r Branlox.ipa Payload
+
+    - name: 5. Subir IPA para descargar
+      uses: actions/upload-artifact@v4
+      with:
+        name: Branlox-iOS-IPA
+        path: Branlox.ipa

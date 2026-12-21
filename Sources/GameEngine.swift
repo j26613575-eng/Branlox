@@ -10,7 +10,6 @@ struct PhysicsCategory {
     static let coin: Int   = 1 << 4
 }
 
-// Modelo para los artículos de la tienda
 struct AvatarSkin: Identifiable {
     let id = UUID()
     let name: String
@@ -25,6 +24,12 @@ class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate, SCNPhysi
     var playerNode: SCNNode!
     var torsoNode: SCNNode!
     var cameraNode: SCNNode!
+    
+    // Nodos pivote para las articulaciones (hombros y caderas)
+    var leftArmPivot: SCNNode!
+    var rightArmPivot: SCNNode!
+    var leftLegPivot: SCNNode!
+    var rightLegPivot: SCNNode!
     
     var moveDirection: CGPoint = .zero
     var isGrounded: Bool = false
@@ -75,7 +80,6 @@ class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate, SCNPhysi
         // Meta
         addBlock(size: SCNVector3(6, 1, 6), pos: SCNVector3(0, 1.5, -21), color: .systemYellow, category: PhysicsCategory.goal)
         
-        // Monedas repartidas por el mapa
         spawnCoins()
     }
     
@@ -83,7 +87,7 @@ class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate, SCNPhysi
         let coinPositions = [
             SCNVector3(-2, 1.5, -2),
             SCNVector3(2, 1.5, -2),
-            SCNVector3(0, 2.5, -8),  // Encima de la lava (salto arriesgado)
+            SCNVector3(0, 2.5, -8),
             SCNVector3(4, 2.5, -14),
             SCNVector3(0, 3.0, -19)
         ]
@@ -101,18 +105,15 @@ class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate, SCNPhysi
         let coinNode = SCNNode(geometry: cylinder)
         coinNode.name = "coin"
         coinNode.position = pos
-        // Poner la moneda vertical
         coinNode.eulerAngles.x = Float.pi / 2
         
-        // Animación de rotación infinita
         let rotate = SCNAction.rotateBy(x: 0, y: CGFloat.pi * 2, z: 0, duration: 2.0)
         coinNode.runAction(SCNAction.repeatForever(rotate))
         
-        // Física tipo sensor (no frena al jugador al tocarla)
         coinNode.physicsBody = SCNPhysicsBody(type: .kinematic, shape: nil)
         coinNode.physicsBody?.categoryBitMask = PhysicsCategory.coin
         coinNode.physicsBody?.contactTestBitMask = PhysicsCategory.player
-        coinNode.physicsBody?.collisionBitMask = 0 // Evita choque físico
+        coinNode.physicsBody?.collisionBitMask = 0
         
         scene.rootNode.addChildNode(coinNode)
     }
@@ -129,19 +130,47 @@ class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate, SCNPhysi
         scene.rootNode.addChildNode(node)
     }
     
-    // MARK: - Avatar y Tienda
+    // MARK: - Avatar con Articulaciones (Pivotes)
     private func setupAvatar() {
         playerNode = SCNNode()
         playerNode.position = SCNVector3(0, 3, 0)
         
+        // Torso y Cabeza
         torsoNode = createBodyPart(w: 1.0, h: 1.2, l: 0.5, color: skins[selectedSkinIndex].color, pos: SCNVector3(0, 0, 0))
         let head = createBodyPart(w: 0.7, h: 0.7, l: 0.7, color: .systemYellow, pos: SCNVector3(0, 1.0, 0))
-        let leftArm = createBodyPart(w: 0.4, h: 1.1, l: 0.4, color: .systemYellow, pos: SCNVector3(-0.75, 0, 0))
-        let rightArm = createBodyPart(w: 0.4, h: 1.1, l: 0.4, color: .systemYellow, pos: SCNVector3(0.75, 0, 0))
-        let leftLeg = createBodyPart(w: 0.45, h: 1.1, l: 0.45, color: .systemGreen, pos: SCNVector3(-0.27, -1.15, 0))
-        let rightLeg = createBodyPart(w: 0.45, h: 1.1, l: 0.45, color: .systemGreen, pos: SCNVector3(0.27, -1.15, 0))
         
-        [torsoNode, head, leftArm, rightArm, leftLeg, rightLeg].forEach { playerNode.addChildNode($0) }
+        playerNode.addChildNode(torsoNode)
+        playerNode.addChildNode(head)
+        
+        // Brazos con pivote en el hombro (Y = 0.55)
+        leftArmPivot = createLimbWithPivot(
+            w: 0.4, h: 1.1, l: 0.4,
+            color: .systemYellow,
+            pivotPos: SCNVector3(-0.75, 0.55, 0),
+            meshOffset: SCNVector3(0, -0.55, 0)
+        )
+        rightArmPivot = createLimbWithPivot(
+            w: 0.4, h: 1.1, l: 0.4,
+            color: .systemYellow,
+            pivotPos: SCNVector3(0.75, 0.55, 0),
+            meshOffset: SCNVector3(0, -0.55, 0)
+        )
+        
+        // Piernas con pivote en la cadera (Y = -0.6)
+        leftLegPivot = createLimbWithPivot(
+            w: 0.45, h: 1.1, l: 0.45,
+            color: .systemGreen,
+            pivotPos: SCNVector3(-0.27, -0.6, 0),
+            meshOffset: SCNVector3(0, -0.55, 0)
+        )
+        rightLegPivot = createLimbWithPivot(
+            w: 0.45, h: 1.1, l: 0.45,
+            color: .systemGreen,
+            pivotPos: SCNVector3(0.27, -0.6, 0),
+            meshOffset: SCNVector3(0, -0.55, 0)
+        )
+        
+        [leftArmPivot, rightArmPivot, leftLegPivot, rightLegPivot].forEach { playerNode.addChildNode($0) }
         
         let physicsShape = SCNPhysicsShape(geometry: SCNCapsule(capRadius: 0.6, height: 3.0), options: nil)
         playerNode.physicsBody = SCNPhysicsBody(type: .dynamic, shape: physicsShape)
@@ -160,6 +189,17 @@ class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate, SCNPhysi
         return node
     }
     
+    // Crea una articulación invisible en el hombro/cadera y cuelga la extremidad debajo
+    private func createLimbWithPivot(w: CGFloat, h: CGFloat, l: CGFloat, color: UIColor, pivotPos: SCNVector3, meshOffset: SCNVector3) -> SCNNode {
+        let pivotNode = SCNNode()
+        pivotNode.position = pivotPos
+        
+        let limbMesh = createBodyPart(w: w, h: h, l: l, color: color, pos: meshOffset)
+        pivotNode.addChildNode(limbMesh)
+        
+        return pivotNode
+    }
+    
     func selectOrBuySkin(at index: Int) {
         if skins[index].isUnlocked {
             selectedSkinIndex = index
@@ -176,7 +216,7 @@ class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate, SCNPhysi
         }
     }
     
-    // MARK: - Cámara y Bucle Principal
+    // MARK: - Cámara y Bucle Principal (Con Animación)
     private func setupCamera() {
         cameraNode = SCNNode()
         cameraNode.camera = SCNCamera()
@@ -193,8 +233,38 @@ class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate, SCNPhysi
         
         body.velocity = SCNVector3(velocityX, body.velocity.y, velocityZ)
         
-        if moveDirection != .zero {
+        // Calcular cuánto se está moviendo el joystick (0.0 a 1.0)
+        let inputMagnitude = Float(hypot(moveDirection.x, moveDirection.y))
+        
+        if inputMagnitude > 0.05 {
+            // Rotar el avatar hacia la dirección de movimiento
             playerNode.eulerAngles.y = atan2(velocityX, velocityZ)
+            
+            // Animación de caminar estilo Roblox
+            if isGrounded {
+                let walkFrequency: Float = 12.0 // Rapidez del paso
+                let maxSwingAngle: Float = 0.75 // Amplitud del balanceo (~43 grados)
+                let swing = sin(Float(time) * walkFrequency) * maxSwingAngle * min(inputMagnitude, 1.0)
+                
+                // Piernas opuestas y brazos cruzados
+                leftLegPivot.eulerAngles.x = swing
+                rightLegPivot.eulerAngles.x = -swing
+                leftArmPivot.eulerAngles.x = -swing
+                rightArmPivot.eulerAngles.x = swing
+            } else {
+                // Pose de salto en el aire (brazos ligeramente levantados)
+                leftArmPivot.eulerAngles.x = -0.5
+                rightArmPivot.eulerAngles.x = -0.5
+                leftLegPivot.eulerAngles.x = 0.2
+                rightLegPivot.eulerAngles.x = -0.2
+            }
+        } else {
+            // Volver suavemente a postura de reposo cuando se suelta el joystick
+            let damping: Float = 0.8
+            leftLegPivot.eulerAngles.x *= damping
+            rightLegPivot.eulerAngles.x *= damping
+            leftArmPivot.eulerAngles.x *= damping
+            rightArmPivot.eulerAngles.x *= damping
         }
         
         cameraNode.position = SCNVector3(playerNode.position.x, playerNode.position.y + 5, playerNode.position.z + 9)
@@ -235,13 +305,12 @@ class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate, SCNPhysi
         if combined & PhysicsCategory.goal != 0 {
             DispatchQueue.main.async {
                 self.statusMessage = "🏆 ¡GANASTE! Reapareciendo monedas..."
-                self.spawnCoins() // Vuelve a poner monedas para seguir jugando
+                self.spawnCoins()
             }
             respawnPlayer(message: "🏆 ¡GANASTE! Más monedas disponibles.")
         }
         if combined & PhysicsCategory.coin != 0 {
             let coinNode = (maskA == PhysicsCategory.coin) ? contact.nodeA : contact.nodeB
-            // Evitar contar la misma moneda dos veces
             if coinNode.parent != nil {
                 coinNode.removeFromParentNode()
                 DispatchQueue.main.async {

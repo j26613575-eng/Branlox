@@ -56,7 +56,6 @@ class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate, SCNPhysi
         setupAvatar()
         setupCamera()
         scene.physicsWorld.contactDelegate = self
-        // Inicializar motor de sonido
         _ = SoundEffects.shared
     }
     

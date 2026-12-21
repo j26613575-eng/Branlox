@@ -9,42 +9,58 @@ struct ContentView: View {
     
     var body: some View {
         ZStack {
-            // Pantalla 3D con gesto de rotación libre de cámara
+            // 1. Vista 3D a pantalla completa
             SceneView(
                 scene: engine.scene,
                 pointOfView: engine.cameraNode,
                 delegate: engine
             )
             .ignoresSafeArea()
-            .gesture(
-                DragGesture()
-                    .onChanged { value in
-                        let deltaX = value.translation.width - lastCameraDrag.width
-                        let deltaY = value.translation.height - lastCameraDrag.height
-                        engine.rotateCamera(deltaX: deltaX, deltaY: deltaY)
-                        lastCameraDrag = value.translation
-                    }
-                    .onEnded { _ in
-                        lastCameraDrag = .zero
-                    }
-            )
             
-            // Interfaz Superior
+            // 2. Capa táctil transparente para girar la cámara
+            Color.clear
+                .contentShape(Rectangle())
+                .ignoresSafeArea()
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            let deltaX = value.translation.width - lastCameraDrag.width
+                            let deltaY = value.translation.height - lastCameraDrag.height
+                            engine.rotateCamera(deltaX: deltaX, deltaY: deltaY)
+                            lastCameraDrag = value.translation
+                        }
+                        .onEnded { _ in
+                            lastCameraDrag = .zero
+                        }
+                )
+            
+            // 3. Interfaz optimizada para modo horizontal (Landscape)
             VStack {
+                // Barra Superior compacta en una sola línea
                 HStack {
                     // Contador de Monedas
                     HStack(spacing: 6) {
                         Image(systemName: "dollarsign.circle.fill")
                             .foregroundColor(.yellow)
-                            .font(.title2)
+                            .font(.title3)
                         Text("\(engine.coins)")
                             .font(.headline.bold())
                             .foregroundColor(.primary)
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
                     .background(.ultraThinMaterial)
-                    .cornerRadius(20)
+                    .cornerRadius(16)
+                    
+                    Spacer()
+                    
+                    // Mensaje de estado en el centro
+                    Text(engine.statusMessage)
+                        .font(.caption.bold())
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(.ultraThinMaterial)
+                        .cornerRadius(12)
                     
                     Spacer()
                     
@@ -55,66 +71,59 @@ struct ContentView: View {
                         HStack(spacing: 6) {
                             Image(systemName: "bag.fill")
                             Text("Tienda")
-                                .font(.headline.bold())
+                                .font(.subheadline.bold())
                         }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
                         .background(Color.orange)
                         .foregroundColor(.white)
-                        .cornerRadius(20)
+                        .cornerRadius(16)
                     }
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 16)
-                
-                Text(engine.statusMessage)
-                    .font(.subheadline.bold())
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 6)
-                    .background(.ultraThinMaterial)
-                    .cornerRadius(10)
-                    .padding(.top, 4)
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
                 
                 Spacer()
                 
-                // Controles Inferiores
-                HStack {
+                // Controles Inferiores (Joystick izquierda + Salto derecha)
+                HStack(alignment: .bottom) {
                     // Joystick Virtual
                     ZStack {
                         Circle()
                             .fill(Color.white.opacity(0.25))
-                            .frame(width: 120, height: 120)
+                            .frame(width: 110, height: 110)
                         
                         Circle()
                             .fill(Color.white.opacity(0.8))
-                            .frame(width: 50, height: 50)
+                            .frame(width: 46, height: 46)
                             .offset(dragOffset)
-                            .gesture(
-                                DragGesture()
-                                    .onChanged { value in
-                                        let maxRadius: CGFloat = 35
-                                        let vector = CGVector(dx: value.translation.width, dy: value.translation.height)
-                                        let distance = sqrt(vector.dx * vector.dx + vector.dy * vector.dy)
-                                        
-                                        if distance <= maxRadius {
-                                            dragOffset = value.translation
-                                        } else {
-                                            let angle = atan2(vector.dy, vector.dx)
-                                            dragOffset = CGSize(width: cos(angle) * maxRadius, height: sin(angle) * maxRadius)
-                                        }
-                                        
-                                        engine.moveDirection = CGPoint(
-                                            x: dragOffset.width / maxRadius,
-                                            y: dragOffset.height / maxRadius
-                                        )
-                                    }
-                                    .onEnded { _ in
-                                        dragOffset = .zero
-                                        engine.moveDirection = .zero
-                                    }
-                            )
                     }
-                    .padding(.leading, 30)
+                    .frame(width: 110, height: 110)
+                    .contentShape(Circle())
+                    .highPriorityGesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { value in
+                                let maxRadius: CGFloat = 32
+                                let vector = CGVector(dx: value.translation.width, dy: value.translation.height)
+                                let distance = sqrt(vector.dx * vector.dx + vector.dy * vector.dy)
+                                
+                                if distance <= maxRadius {
+                                    dragOffset = value.translation
+                                } else {
+                                    let angle = atan2(vector.dy, vector.dx)
+                                    dragOffset = CGSize(width: cos(angle) * maxRadius, height: sin(angle) * maxRadius)
+                                }
+                                
+                                engine.moveDirection = CGPoint(
+                                    x: dragOffset.width / maxRadius,
+                                    y: dragOffset.height / maxRadius
+                                )
+                            }
+                            .onEnded { _ in
+                                dragOffset = .zero
+                                engine.moveDirection = .zero
+                            }
+                    )
                     
                     Spacer()
                     
@@ -124,16 +133,16 @@ struct ContentView: View {
                     }) {
                         Circle()
                             .fill(Color.white.opacity(0.35))
-                            .frame(width: 80, height: 80)
+                            .frame(width: 75, height: 75)
                             .overlay(
                                 Image(systemName: "arrow.up")
-                                    .font(.title.bold())
+                                    .font(.title2.bold())
                                     .foregroundColor(.white)
                             )
                     }
-                    .padding(.trailing, 30)
                 }
-                .padding(.bottom, 30)
+                .padding(.horizontal, 24)
+                .padding(.bottom, 16)
             }
         }
         .sheet(isPresented: $showShop) {
@@ -200,7 +209,7 @@ struct ShopView: View {
                     .padding(.vertical, 4)
                 }
             }
-            .navigationTitle("Tienda de Avatar (💰 \(engine.coins))")
+            .navigationTitle("Tienda de Avatar (Monedas: \(engine.coins))")
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button("Cerrar") {

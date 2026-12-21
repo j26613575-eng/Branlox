@@ -1,6 +1,7 @@
 import SceneKit
 import SwiftUI
 import Combine
+import UIKit
 
 struct PhysicsCategory {
     static let player: Int = 1 << 0
@@ -33,13 +34,13 @@ class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate, SCNPhysi
     
     // Controles de movimiento y cámara orbital
     var moveDirection: CGPoint = .zero
-    var cameraYaw: Float = 0.0      // Rotación horizontal (izquierda/derecha)
-    var cameraPitch: Float = 0.35   // Ángulo vertical (arriba/abajo)
+    var cameraYaw: Float = 0.0
+    var cameraPitch: Float = 0.35
     let cameraDistance: Float = 10.5
     
     var isGrounded: Bool = false
     
-    @Published var statusMessage: String = "¡Desliza para rotar la cámara!"
+    @Published var statusMessage: String = "¡Recoge monedas y llega a la meta!"
     @Published var coins: Int = 0
     @Published var skins: [AvatarSkin] = [
         AvatarSkin(name: "Clásico Azul", color: .systemBlue, swiftUIColor: .blue, price: 0, isUnlocked: true),
@@ -55,6 +56,8 @@ class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate, SCNPhysi
         setupAvatar()
         setupCamera()
         scene.physicsWorld.contactDelegate = self
+        // Inicializar motor de sonido
+        _ = SoundEffects.shared
     }
     
     // MARK: - Construcción del Mundo y Monedas
@@ -183,12 +186,14 @@ class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate, SCNPhysi
             selectedSkinIndex = index
             torsoNode.geometry?.firstMaterial?.diffuse.contents = skins[index].color
             statusMessage = "Equipado: \(skins[index].name)"
+            SoundEffects.shared.playCoin()
         } else if coins >= skins[index].price {
             coins -= skins[index].price
             skins[index].isUnlocked = true
             selectedSkinIndex = index
             torsoNode.geometry?.firstMaterial?.diffuse.contents = skins[index].color
             statusMessage = "¡Compraste \(skins[index].name)!"
+            SoundEffects.shared.playWin()
         } else {
             statusMessage = "Te faltan monedas para \(skins[index].name)"
         }
@@ -202,13 +207,10 @@ class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate, SCNPhysi
         scene.rootNode.addChildNode(cameraNode)
     }
     
-    // Actualiza la rotación de la cámara al deslizar el dedo
     func rotateCamera(deltaX: CGFloat, deltaY: CGFloat) {
         let sensitivity: Float = 0.008
         cameraYaw -= Float(deltaX) * sensitivity
         cameraPitch += Float(deltaY) * sensitivity
-        
-        // Limitar el ángulo vertical para no atravesar el suelo ni dar la vuelta completa
         cameraPitch = max(0.05, min(1.3, cameraPitch))
     }
     
@@ -219,13 +221,11 @@ class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate, SCNPhysi
         let inputX = Float(moveDirection.x)
         let inputZ = Float(moveDirection.y)
         
-        // Calcular dirección de movimiento relativa a hacia dónde mira la cámara
         let forwardX = -sin(cameraYaw)
         let forwardZ = -cos(cameraYaw)
         let rightX = cos(cameraYaw)
         let rightZ = -sin(cameraYaw)
         
-        // Nota: en pantalla hacia arriba es Y negativo (-inputZ avanza hacia adelante)
         let worldMoveX = (rightX * inputX + forwardX * (-inputZ)) * speed
         let worldMoveZ = (rightZ * inputX + forwardZ * (-inputZ)) * speed
         
@@ -234,7 +234,6 @@ class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate, SCNPhysi
         let inputMagnitude = Float(hypot(moveDirection.x, moveDirection.y))
         
         if inputMagnitude > 0.05 {
-            // Rotar el avatar hacia la dirección real en la que avanza
             playerNode.eulerAngles.y = atan2(worldMoveX, worldMoveZ)
             
             if isGrounded {
@@ -260,7 +259,6 @@ class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate, SCNPhysi
             rightArmPivot.eulerAngles.x *= damping
         }
         
-        // Calcular posición orbital de la cámara alrededor del jugador
         let targetPos = SCNVector3(playerNode.position.x, playerNode.position.y + 1.0, playerNode.position.z)
         let horizontalDistance = cameraDistance * cos(cameraPitch)
         let verticalOffset = cameraDistance * sin(cameraPitch)
@@ -273,6 +271,7 @@ class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate, SCNPhysi
         cameraNode.look(at: targetPos)
         
         if playerNode.position.y < -10 {
+            SoundEffects.shared.playLava()
             respawnPlayer(message: "¡Te caíste! Inténtalo de nuevo.")
         }
     }
@@ -281,6 +280,8 @@ class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate, SCNPhysi
         if isGrounded {
             playerNode.physicsBody?.applyForce(SCNVector3(0, 8.5, 0), asImpulse: true)
             isGrounded = false
+            SoundEffects.shared.playJump()
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
         }
     }
     
@@ -292,7 +293,7 @@ class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate, SCNPhysi
         playerNode.position = SCNVector3(0, 3, 0)
     }
     
-    // MARK: - Colisiones
+    // MARK: - Colisiones con Sonido y Vibración
     func physicsWorld(_ world: SCNPhysicsWorld, didBegin contact: SCNPhysicsContact) {
         let maskA = contact.nodeA.physicsBody?.categoryBitMask ?? 0
         let maskB = contact.nodeB.physicsBody?.categoryBitMask ?? 0
@@ -302,9 +303,13 @@ class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate, SCNPhysi
             isGrounded = true
         }
         if combined & PhysicsCategory.lava != 0 {
+            SoundEffects.shared.playLava()
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
             respawnPlayer(message: "¡Tocaste la lava!")
         }
         if combined & PhysicsCategory.goal != 0 {
+            SoundEffects.shared.playWin()
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
             DispatchQueue.main.async {
                 self.statusMessage = "🏆 ¡GANASTE! Reapareciendo monedas..."
                 self.spawnCoins()
@@ -315,6 +320,8 @@ class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate, SCNPhysi
             let coinNode = (maskA == PhysicsCategory.coin) ? contact.nodeA : contact.nodeB
             if coinNode.parent != nil {
                 coinNode.removeFromParentNode()
+                SoundEffects.shared.playCoin()
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                 DispatchQueue.main.async {
                     self.coins += 1
                     self.statusMessage = "+1 Moneda recolectada"

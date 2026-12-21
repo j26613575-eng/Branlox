@@ -25,16 +25,21 @@ class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate, SCNPhysi
     var torsoNode: SCNNode!
     var cameraNode: SCNNode!
     
-    // Nodos pivote para las articulaciones (hombros y caderas)
+    // Nodos pivote para las articulaciones
     var leftArmPivot: SCNNode!
     var rightArmPivot: SCNNode!
     var leftLegPivot: SCNNode!
     var rightLegPivot: SCNNode!
     
+    // Controles de movimiento y cámara orbital
     var moveDirection: CGPoint = .zero
+    var cameraYaw: Float = 0.0      // Rotación horizontal (izquierda/derecha)
+    var cameraPitch: Float = 0.35   // Ángulo vertical (arriba/abajo)
+    let cameraDistance: Float = 10.5
+    
     var isGrounded: Bool = false
     
-    @Published var statusMessage: String = "¡Recoge monedas y llega a la meta!"
+    @Published var statusMessage: String = "¡Desliza para rotar la cámara!"
     @Published var coins: Int = 0
     @Published var skins: [AvatarSkin] = [
         AvatarSkin(name: "Clásico Azul", color: .systemBlue, swiftUIColor: .blue, price: 0, isUnlocked: true),
@@ -130,45 +135,21 @@ class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate, SCNPhysi
         scene.rootNode.addChildNode(node)
     }
     
-    // MARK: - Avatar con Articulaciones (Pivotes)
+    // MARK: - Avatar con Articulaciones
     private func setupAvatar() {
         playerNode = SCNNode()
         playerNode.position = SCNVector3(0, 3, 0)
         
-        // Torso y Cabeza
         torsoNode = createBodyPart(w: 1.0, h: 1.2, l: 0.5, color: skins[selectedSkinIndex].color, pos: SCNVector3(0, 0, 0))
         let head = createBodyPart(w: 0.7, h: 0.7, l: 0.7, color: .systemYellow, pos: SCNVector3(0, 1.0, 0))
         
         playerNode.addChildNode(torsoNode)
         playerNode.addChildNode(head)
         
-        // Brazos con pivote en el hombro (Y = 0.55)
-        leftArmPivot = createLimbWithPivot(
-            w: 0.4, h: 1.1, l: 0.4,
-            color: .systemYellow,
-            pivotPos: SCNVector3(-0.75, 0.55, 0),
-            meshOffset: SCNVector3(0, -0.55, 0)
-        )
-        rightArmPivot = createLimbWithPivot(
-            w: 0.4, h: 1.1, l: 0.4,
-            color: .systemYellow,
-            pivotPos: SCNVector3(0.75, 0.55, 0),
-            meshOffset: SCNVector3(0, -0.55, 0)
-        )
-        
-        // Piernas con pivote en la cadera (Y = -0.6)
-        leftLegPivot = createLimbWithPivot(
-            w: 0.45, h: 1.1, l: 0.45,
-            color: .systemGreen,
-            pivotPos: SCNVector3(-0.27, -0.6, 0),
-            meshOffset: SCNVector3(0, -0.55, 0)
-        )
-        rightLegPivot = createLimbWithPivot(
-            w: 0.45, h: 1.1, l: 0.45,
-            color: .systemGreen,
-            pivotPos: SCNVector3(0.27, -0.6, 0),
-            meshOffset: SCNVector3(0, -0.55, 0)
-        )
+        leftArmPivot = createLimbWithPivot(w: 0.4, h: 1.1, l: 0.4, color: .systemYellow, pivotPos: SCNVector3(-0.75, 0.55, 0), meshOffset: SCNVector3(0, -0.55, 0))
+        rightArmPivot = createLimbWithPivot(w: 0.4, h: 1.1, l: 0.4, color: .systemYellow, pivotPos: SCNVector3(0.75, 0.55, 0), meshOffset: SCNVector3(0, -0.55, 0))
+        leftLegPivot = createLimbWithPivot(w: 0.45, h: 1.1, l: 0.45, color: .systemGreen, pivotPos: SCNVector3(-0.27, -0.6, 0), meshOffset: SCNVector3(0, -0.55, 0))
+        rightLegPivot = createLimbWithPivot(w: 0.45, h: 1.1, l: 0.45, color: .systemGreen, pivotPos: SCNVector3(0.27, -0.6, 0), meshOffset: SCNVector3(0, -0.55, 0))
         
         [leftArmPivot, rightArmPivot, leftLegPivot, rightLegPivot].forEach { playerNode.addChildNode($0) }
         
@@ -189,14 +170,11 @@ class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate, SCNPhysi
         return node
     }
     
-    // Crea una articulación invisible en el hombro/cadera y cuelga la extremidad debajo
     private func createLimbWithPivot(w: CGFloat, h: CGFloat, l: CGFloat, color: UIColor, pivotPos: SCNVector3, meshOffset: SCNVector3) -> SCNNode {
         let pivotNode = SCNNode()
         pivotNode.position = pivotPos
-        
         let limbMesh = createBodyPart(w: w, h: h, l: l, color: color, pos: meshOffset)
         pivotNode.addChildNode(limbMesh)
-        
         return pivotNode
     }
     
@@ -216,7 +194,7 @@ class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate, SCNPhysi
         }
     }
     
-    // MARK: - Cámara y Bucle Principal (Con Animación)
+    // MARK: - Cámara Orbital y Bucle Principal
     private func setupCamera() {
         cameraNode = SCNNode()
         cameraNode.camera = SCNCamera()
@@ -224,42 +202,57 @@ class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate, SCNPhysi
         scene.rootNode.addChildNode(cameraNode)
     }
     
+    // Actualiza la rotación de la cámara al deslizar el dedo
+    func rotateCamera(deltaX: CGFloat, deltaY: CGFloat) {
+        let sensitivity: Float = 0.008
+        cameraYaw -= Float(deltaX) * sensitivity
+        cameraPitch += Float(deltaY) * sensitivity
+        
+        // Limitar el ángulo vertical para no atravesar el suelo ni dar la vuelta completa
+        cameraPitch = max(0.05, min(1.3, cameraPitch))
+    }
+    
     func renderer(_ renderer: SCNSceneRenderer, updateAtTime time: TimeInterval) {
         guard let body = playerNode.physicsBody else { return }
         
         let speed: Float = 6.0
-        let velocityX = Float(moveDirection.x) * speed
-        let velocityZ = Float(moveDirection.y) * speed
+        let inputX = Float(moveDirection.x)
+        let inputZ = Float(moveDirection.y)
         
-        body.velocity = SCNVector3(velocityX, body.velocity.y, velocityZ)
+        // Calcular dirección de movimiento relativa a hacia dónde mira la cámara
+        let forwardX = -sin(cameraYaw)
+        let forwardZ = -cos(cameraYaw)
+        let rightX = cos(cameraYaw)
+        let rightZ = -sin(cameraYaw)
         
-        // Calcular cuánto se está moviendo el joystick (0.0 a 1.0)
+        // Nota: en pantalla hacia arriba es Y negativo (-inputZ avanza hacia adelante)
+        let worldMoveX = (rightX * inputX + forwardX * (-inputZ)) * speed
+        let worldMoveZ = (rightZ * inputX + forwardZ * (-inputZ)) * speed
+        
+        body.velocity = SCNVector3(worldMoveX, body.velocity.y, worldMoveZ)
+        
         let inputMagnitude = Float(hypot(moveDirection.x, moveDirection.y))
         
         if inputMagnitude > 0.05 {
-            // Rotar el avatar hacia la dirección de movimiento
-            playerNode.eulerAngles.y = atan2(velocityX, velocityZ)
+            // Rotar el avatar hacia la dirección real en la que avanza
+            playerNode.eulerAngles.y = atan2(worldMoveX, worldMoveZ)
             
-            // Animación de caminar estilo Roblox
             if isGrounded {
-                let walkFrequency: Float = 12.0 // Rapidez del paso
-                let maxSwingAngle: Float = 0.75 // Amplitud del balanceo (~43 grados)
+                let walkFrequency: Float = 12.0
+                let maxSwingAngle: Float = 0.75
                 let swing = sin(Float(time) * walkFrequency) * maxSwingAngle * min(inputMagnitude, 1.0)
                 
-                // Piernas opuestas y brazos cruzados
                 leftLegPivot.eulerAngles.x = swing
                 rightLegPivot.eulerAngles.x = -swing
                 leftArmPivot.eulerAngles.x = -swing
                 rightArmPivot.eulerAngles.x = swing
             } else {
-                // Pose de salto en el aire (brazos ligeramente levantados)
                 leftArmPivot.eulerAngles.x = -0.5
                 rightArmPivot.eulerAngles.x = -0.5
                 leftLegPivot.eulerAngles.x = 0.2
                 rightLegPivot.eulerAngles.x = -0.2
             }
         } else {
-            // Volver suavemente a postura de reposo cuando se suelta el joystick
             let damping: Float = 0.8
             leftLegPivot.eulerAngles.x *= damping
             rightLegPivot.eulerAngles.x *= damping
@@ -267,8 +260,17 @@ class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate, SCNPhysi
             rightArmPivot.eulerAngles.x *= damping
         }
         
-        cameraNode.position = SCNVector3(playerNode.position.x, playerNode.position.y + 5, playerNode.position.z + 9)
-        cameraNode.look(at: playerNode.position)
+        // Calcular posición orbital de la cámara alrededor del jugador
+        let targetPos = SCNVector3(playerNode.position.x, playerNode.position.y + 1.0, playerNode.position.z)
+        let horizontalDistance = cameraDistance * cos(cameraPitch)
+        let verticalOffset = cameraDistance * sin(cameraPitch)
+        
+        let camX = targetPos.x + horizontalDistance * sin(cameraYaw)
+        let camZ = targetPos.z + horizontalDistance * cos(cameraYaw)
+        let camY = targetPos.y + verticalOffset
+        
+        cameraNode.position = SCNVector3(camX, camY, camZ)
+        cameraNode.look(at: targetPos)
         
         if playerNode.position.y < -10 {
             respawnPlayer(message: "¡Te caíste! Inténtalo de nuevo.")

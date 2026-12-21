@@ -4,17 +4,30 @@ import SceneKit
 struct ContentView: View {
     @StateObject private var engine = GameEngine()
     @State private var dragOffset: CGSize = .zero
+    @State private var lastCameraDrag: CGSize = .zero
     @State private var showShop: Bool = false
     
     var body: some View {
         ZStack {
-            // Pantalla 3D
+            // Pantalla 3D con gesto de rotación libre de cámara
             SceneView(
                 scene: engine.scene,
                 pointOfView: engine.cameraNode,
                 delegate: engine
             )
             .ignoresSafeArea()
+            .gesture(
+                DragGesture()
+                    .onChanged { value in
+                        let deltaX = value.translation.width - lastCameraDrag.width
+                        let deltaY = value.translation.height - lastCameraDrag.height
+                        engine.rotateCamera(deltaX: deltaX, deltaY: deltaY)
+                        lastCameraDrag = value.translation
+                    }
+                    .onEnded { _ in
+                        lastCameraDrag = .zero
+                    }
+            )
             
             // Interfaz Superior
             VStack {
@@ -54,7 +67,6 @@ struct ContentView: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 16)
                 
-                // Mensaje de estado
                 Text(engine.statusMessage)
                     .font(.subheadline.bold())
                     .padding(.horizontal, 14)
@@ -124,14 +136,12 @@ struct ContentView: View {
                 .padding(.bottom, 30)
             }
         }
-        // Modal de la Tienda
         .sheet(isPresented: $showShop) {
             ShopView(engine: engine, isPresented: $showShop)
         }
     }
 }
 
-// Vista de la Tienda de Aspectos
 struct ShopView: View {
     @ObservedObject var engine: GameEngine
     @Binding var isPresented: Bool

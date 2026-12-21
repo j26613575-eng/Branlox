@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct MiJuegoApp: App {
+struct BranloxApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()

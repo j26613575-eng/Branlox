@@ -1,0 +1,19 @@
+name: iOS Build Check
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+jobs:
+  build:
+    runs-on: macos-latest
+
+    steps:
+    - name: Checkout código
+      uses: actions/checkout@v4
+
+    - name: Verificar sintaxis Swift
+      run: |
+        swiftc -parse Sources/*.swift
